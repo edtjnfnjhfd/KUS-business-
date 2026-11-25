@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { dayKey, labelComposition } from '../calc.js';
+import { boxLabelInfo, dayKey, isSemi, labelComposition } from '../calc.js';
 import { Field, Num, PageHead, Seg, Toast, useToast } from '../components/ui.jsx';
 import { LabelSheet } from '../components/Docs.jsx';
 import { printDoc } from '../components/Print.jsx';
@@ -14,10 +14,16 @@ const SIZES = [
 const PREF_KEY = 'kus-label-prefs';
 const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
 
+const BOX_ID = '__box';
+// Що можна покласти в набір: штучні вироби (печиво), не напівфабрикати й не інші набори
+const boxable = (r) => !isSemi(r) && r.category !== 'Набори';
+
 export default function Labels({ state, update, costs }) {
   const recipes = state.recipes;
   const prefs = loadPrefs();
-  const [rid, setRid] = useState(recipes[0]?.id || '');
+  const [mode, setMode] = useState(prefs.mode === 'box' ? 'box' : 'one');
+  const [ridRaw, setRid] = useState(recipes[0]?.id || '');
+  const rid = recipes.some((x) => x.id === ridRaw) ? ridRaw : recipes[0]?.id || '';
   const [count, setCount] = useState(12);
   const [date, setDate] = useState(dayKey(new Date()));
   const [size, setSize] = useState(prefs.size || '40x20');
@@ -28,20 +34,42 @@ export default function Labels({ state, update, costs }) {
   const [preview, setPreview] = useState({ url: '', fits: true });
   const [toast, showToast] = useToast();
   const canvasRef = useRef(null);
-  const r = recipes.find((x) => x.id === rid);
-  const c = costs.get(rid);
-  const autoWeight = c ? Math.round(c.pieceWeight || 0) : 0;
+  // Набір (KUS Box): які печива і скільки в коробці — зберігається в налаштуваннях і синхронізується
+  const cookies = recipes.filter(boxable);
+  const boxCfg = state.settings.boxLabel || {};
+  const boxQty = boxCfg.items || Object.fromEntries(cookies.filter((x) => x.active !== false).map((x) => [x.id, 1]));
+  const boxKey = cookies.map((x) => `${x.id}:${Number(boxQty[x.id]) || 0}`).join('|');
+  const boxInfo = useMemo(
+    () => boxLabelInfo(state, cookies.map((x) => ({ recipeId: x.id, qty: Number(boxQty[x.id]) || 0 }))),
+    [state, boxKey], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const setBox = (patch) => update((d) => { d.settings.boxLabel = { ...(d.settings.boxLabel || {}), items: boxQty, ...patch }; });
+  const pieceW = (x) => Number(x.netWeight) || Math.round(costs.get(x.id)?.pieceWeight || 0);
+  const boxAutoWeight = cookies.reduce((t, x) => t + (Number(boxQty[x.id]) || 0) * pieceW(x), 0);
+  const isBox = mode === 'box';
+  const boxRecipe = useMemo(() => ({
+    id: BOX_ID,
+    name: boxCfg.name || 'KUS Box',
+    composition: boxInfo.composition,
+    allergens: boxInfo.allergens,
+    shelfLifeDays: boxCfg.shelfLifeDays > 0 ? boxCfg.shelfLifeDays : boxInfo.shelfLifeDays,
+    storage: boxCfg.storage || boxInfo.storage,
+  }), [boxCfg.name, boxCfg.shelfLifeDays, boxCfg.storage, boxInfo]);
+
+  const r = isBox ? boxRecipe : recipes.find((x) => x.id === rid);
+  const c = isBox ? null : costs.get(rid);
+  const autoWeight = isBox ? boxAutoWeight : c ? Math.round(c.pieceWeight || 0) : 0;
   const [weight, setWeight] = useState(null);
-  const w = weight ?? r?.netWeight ?? autoWeight;
+  const w = isBox ? (boxCfg.netWeight > 0 ? boxCfg.netWeight : boxAutoWeight) : (weight ?? r?.netWeight ?? autoWeight);
   // Разова зміна складу (клієнт попросив без горіхів тощо) — лише для цієї етикетки, техкарта не змінюється
   const [once, setOnce] = useState(null);
-  const stdComp = r ? (r.composition || labelComposition(state, r.id) || '') : '';
+  const stdComp = r ? (r.composition || (isBox ? '' : labelComposition(state, r.id)) || '') : '';
   const stdAll = r ? (r.allergens || '') : '';
   const startOnce = () => setOnce({ composition: stdComp, allergens: stdAll });
   const set = (patch) => update((d) => { Object.assign(d.recipes.find((x) => x.id === rid), patch); });
   const thermal = size !== 'a4';
 
-  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ size, variant, dpi })); } catch { /* ignore */ } }, [size, variant, dpi]);
+  useEffect(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ size, variant, dpi, mode })); } catch { /* ignore */ } }, [size, variant, dpi, mode]);
 
   // Готова картинка етикетки — і для перегляду, і для завантаження, і для друку
   const opts = useMemo(() => ({ size, dpi, date, weight: w, variant, ...(once || {}) }), [size, dpi, date, w, variant, once]);
@@ -98,14 +126,47 @@ export default function Labels({ state, update, costs }) {
       </PageHead>
       <div className="grid2 top">
         <div className="card pad">
+          <Field label="Етикетка для"><Seg value={mode} onChange={(m) => { setMode(m); setOnce(null); }} options={[{ id: 'one', label: '🍪 Одного печива' }, { id: 'box', label: '🎁 Набору (KUS Box)' }]} /></Field>
+          {isBox && (
+            <div className="box-cfg">
+              <Field label="Назва набору"><input value={boxCfg.name ?? 'KUS Box'} onChange={(e) => setBox({ name: e.target.value })} placeholder="KUS Box" /></Field>
+              <p className="muted small">Що лежить у коробці і скільки штук. Склад на етикетці — усі інгредієнти з усіх цих печив разом, без повторів, за спаданням маси. Алергени теж об'єднуються.</p>
+              <div className="box-items">
+                {cookies.map((x) => (
+                  <div key={x.id} className={'box-item' + (Number(boxQty[x.id]) > 0 ? ' on' : '')}>
+                    <span className="box-name">{x.emoji} {x.name}</span>
+                    <Num value={Number(boxQty[x.id]) || 0} onChange={(v) => setBox({ items: { ...boxQty, [x.id]: Math.max(0, Math.min(99, Math.round(v) || 0)) } })} />
+                    <span className="muted small">шт</span>
+                  </div>
+                ))}
+              </div>
+              {!boxInfo.pieces && <div className="alert warn">Вкажіть хоча б одне печиво в наборі.</div>}
+              {boxInfo.composition && (
+                <div className="box-comp small">
+                  <div><b>Склад набору:</b> {boxInfo.composition}.</div>
+                  {boxInfo.allergens && <div><b>Алергени:</b> {boxInfo.allergens}</div>}
+                </div>
+              )}
+              <div className="form-grid">
+                <Field label="Термін придатності набору, днів" hint={`Автоматично — найкоротший серед печив: ${boxInfo.shelfLifeDays || '—'} дн.`}>
+                  <Num value={boxCfg.shelfLifeDays > 0 ? boxCfg.shelfLifeDays : boxInfo.shelfLifeDays} onChange={(v) => setBox({ shelfLifeDays: Math.max(0, Math.round(v) || 0) })} />
+                </Field>
+                <Field label="Умови зберігання"><input value={boxCfg.storage ?? ''} placeholder={boxInfo.storage || 'Зберігати в холодильнику'} onChange={(e) => setBox({ storage: e.target.value })} /></Field>
+              </div>
+            </div>
+          )}
           <div className="form-grid">
-            <Field label="Продукт">
-              <select value={rid} onChange={(e) => { setRid(e.target.value); setWeight(null); setOnce(null); }}>
-                {recipes.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.name}</option>)}
-              </select>
-            </Field>
+            {!isBox && (
+              <Field label="Продукт">
+                <select value={rid} onChange={(e) => { setRid(e.target.value); setWeight(null); setOnce(null); }}>
+                  {recipes.map((x) => <option key={x.id} value={x.id}>{x.emoji} {x.name}</option>)}
+                </select>
+              </Field>
+            )}
             <Field label="Дата виготовлення"><input type="date" value={date} onChange={(e) => setDate(e.target.value || dayKey(new Date()))} /></Field>
-            <Field label="Маса нетто 1 шт, г" hint={autoWeight ? `з техкарти ≈ ${autoWeight} г` : ''}><Num value={w} onChange={(v) => { setWeight(v); set({ netWeight: v }); }} /></Field>
+            {isBox
+              ? <Field label="Маса нетто набору, г" hint={boxAutoWeight ? `сума печив ≈ ${boxAutoWeight} г` : ''}><Num value={w} onChange={(v) => setBox({ netWeight: Math.max(0, v || 0) })} /></Field>
+              : <Field label="Маса нетто 1 шт, г" hint={autoWeight ? `з техкарти ≈ ${autoWeight} г` : ''}><Num value={w} onChange={(v) => { setWeight(v); set({ netWeight: v }); }} /></Field>}
             <Field label="Кількість (для друку з ПК)"><Num value={count} onChange={(v) => setCount(Math.max(1, Math.min(500, Math.round(v))))} /></Field>
           </div>
           <Field label="Розмір етикетки"><Seg value={size} onChange={changeSize} options={SIZES} /></Field>
@@ -140,6 +201,7 @@ export default function Labels({ state, update, costs }) {
             )}
           </div>
 
+          {!isBox && <>
           <h4>Стандартні дані (зберігаються в техкарті)</h4>
           <Field label="Склад" hint="Порожньо — береться з техкарти автоматично, за спаданням маси">
             <textarea rows={3} value={r.composition || ''} placeholder={labelComposition(state, r.id)} onChange={(e) => set({ composition: e.target.value })} />
@@ -149,6 +211,7 @@ export default function Labels({ state, update, costs }) {
             <Field label="Термін придатності, днів"><Num value={r.shelfLifeDays || 0} onChange={(v) => set({ shelfLifeDays: Math.max(0, Math.round(v)) })} /></Field>
             <Field label="Умови зберігання"><input value={r.storage || ''} onChange={(e) => set({ storage: e.target.value })} placeholder="Зберігати в холодильнику" /></Field>
           </div>
+          </>}
           <Field label="Виробник (для всіх етикеток)" hint="ФОП, адреса, телефон"><input value={state.settings.producer || ''} onChange={(e) => update((d) => { d.settings.producer = e.target.value; })} /></Field>
         </div>
 

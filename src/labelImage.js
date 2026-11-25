@@ -35,10 +35,11 @@ export function labelBlocks(state, recipe, { date, weight, variant = 'full', com
   const dates = [`Виготовлено: ${fmtDate(made)}`, until ? `Вжити до: ${fmtDate(until)}` : ''].filter(Boolean);
   const blocks = [];
   if (variant !== 'back') {
-    blocks.push({ text: brand, bold: true, rel: 0.8 });
+    // «KUS» + «KUS Box» — зайвий повтор: бренд окремо лише якщо його немає в назві
+    if (!recipe.name.toLowerCase().startsWith(brand.toLowerCase())) blocks.push({ text: brand, bold: true, rel: 0.8 });
     blocks.push({ text: recipe.name, bold: true, rel: 1.35, gapAfter: 0.25 });
   } else {
-    blocks.push({ text: `${brand} · ${recipe.name}`, bold: true, rel: 0.9, gapAfter: 0.2 });
+    blocks.push({ text: recipe.name.toLowerCase().startsWith(brand.toLowerCase()) ? recipe.name : `${brand} · ${recipe.name}`, bold: true, rel: 0.9, gapAfter: 0.2 });
   }
   if (variant !== 'front') {
     if (comp) blocks.push({ label: 'Склад: ', text: comp.replace(/\.$/, '') + '.', rel: 0.82 });

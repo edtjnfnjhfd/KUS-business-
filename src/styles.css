@@ -690,3 +690,13 @@ mark.ph { white-space: nowrap; background: var(--warn-bg); color: var(--warn); b
 .lb-small { font-size: 0.9em; }
 .sheet-58x40 .label, .sheet-40x30 .label { page-break-after: always; }
 .sheet-a4 { display: grid; grid-template-columns: repeat(3, 70mm); grid-auto-rows: 37.1mm; }
+
+/* Етикетка набору (KUS Box) */
+.box-cfg { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3); margin-bottom: var(--s3); }
+.box-items { display: flex; flex-direction: column; gap: var(--s1); margin: var(--s2) 0; }
+.box-item { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--s2); padding: 4px var(--s2); border-radius: var(--r-sm, 8px); opacity: .6; }
+.box-item.on { opacity: 1; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.box-item .box-name { min-width: 0; overflow-wrap: anywhere; }
+.box-item input { width: 100%; }
+.box-comp { background: var(--surface-2, var(--surface)); border-radius: var(--r-md); padding: var(--s2) var(--s3); margin-bottom: var(--s2); line-height: 1.45; overflow-wrap: anywhere; }
+.box-comp > div + div { margin-top: 4px; }

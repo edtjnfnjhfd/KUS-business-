@@ -652,12 +652,61 @@ export function payroll(state, range) {
 
 /** Склад для етикетки: інгредієнти за спаданням маси (без пакування). */
 export function labelComposition(state, recipeId) {
-  const m = explode(state, recipeId, 1);
+  return compositionOf(state, [{ recipeId, qty: 1 }]);
+}
+
+/** Склад кількох виробів разом (набір / KUS Box): усі інгредієнти з усіх печив, за спаданням маси. */
+export function compositionOf(state, items) {
+  const m = new Map();
+  for (const it of items) if (it.recipeId && Number(it.qty) > 0) explode(state, it.recipeId, Number(it.qty), m);
   const byId = new Map(state.ingredients.map((i) => [i.id, i]));
+  const seen = new Set();
   return [...m.entries()]
     .map(([id, q]) => ({ ing: byId.get(id), q }))
     .filter((x) => x.ing && x.ing.category !== 'Пакування')
     .sort((a, b) => (b.ing.baseUnit === 'pcs' ? b.q * 50 : b.q) - (a.ing.baseUnit === 'pcs' ? a.q * 50 : a.q))
     .map((x) => x.ing.labelName || x.ing.name.replace(/\s*\(.*?\)\s*/g, ' ').trim())
+    // різні інгредієнти з однаковою назвою на етикетці (два види шоколаду тощо) — один раз
+    .filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
     .join(', ');
+}
+
+/** Об'єднує алергени кількох виробів без повторів. «Може містити сліди X» прибирається, якщо X уже є в складі. */
+export function mergeAllergens(texts) {
+  const main = [];
+  const traces = [];
+  const stem = (t) => t.toLowerCase().replace(/\(.*?\)/g, '').trim().split(/\s+/).pop()?.slice(0, 5) || '';
+  for (const t of texts) {
+    for (const part of String(t || '').split(/[,;.]+/).map((x) => x.trim()).filter(Boolean)) {
+      if (/^може містити/i.test(part)) traces.push(part);
+      else if (!main.some((m) => m.toLowerCase() === part.toLowerCase())) main.push(part);
+    }
+  }
+  const mainStems = new Set(main.map(stem));
+  const tr = [];
+  for (const t of traces) {
+    const rest = t.replace(/^може містити( сліди)?/i, '').trim();
+    const left = rest.split(/\s+(?:і|та|й)\s+/).filter((x) => !mainStems.has(stem(x)));
+    if (left.length && !tr.some((x) => x.toLowerCase() === t.toLowerCase())) tr.push(left.length === rest.split(/\s+(?:і|та|й)\s+/).length ? t : `Може містити сліди ${left.join(' і ')}`);
+  }
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  const out = main.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : cap(x))).join(', ');
+  return [out, ...tr.map(cap)].filter(Boolean).join('. ');
+}
+
+/** Дані для етикетки набору: склад, алергени, найкоротший термін і умови зберігання. */
+export function boxLabelInfo(state, items) {
+  const chosen = items
+    .filter((it) => Number(it.qty) > 0)
+    .map((it) => ({ ...it, r: state.recipes.find((x) => x.id === it.recipeId) }))
+    .filter((x) => x.r);
+  const withLife = chosen.filter((x) => Number(x.r.shelfLifeDays) > 0).sort((a, b) => a.r.shelfLifeDays - b.r.shelfLifeDays);
+  const shortest = withLife[0]?.r;
+  return {
+    composition: compositionOf(state, chosen),
+    allergens: mergeAllergens(chosen.map((x) => x.r.allergens)),
+    shelfLifeDays: shortest ? Number(shortest.shelfLifeDays) : 0,
+    storage: shortest?.storage || chosen.find((x) => x.r.storage)?.r.storage || '',
+    pieces: chosen.reduce((t, x) => t + Number(x.qty), 0),
+  };
 }

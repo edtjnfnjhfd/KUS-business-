@@ -135,3 +135,27 @@ test('етикетки: разова зміна складу не чіпає т�
   const none = labelBlocks(s, r, { date: '2026-11-18', variant: 'back', composition: 'Борошно', allergens: '' }).map((b) => b.label || '').join('');
   assert.ok(!/Алергени/.test(none));
 });
+
+test('етикетка набору (KUS Box): склад усіх печив разом, алергени без повторів', async () => {
+  const { boxLabelInfo, mergeAllergens, labelComposition } = await import('../src/calc.js');
+  const s = demoState();
+  const cookies = s.recipes.filter((r) => r.category === 'Печиво');
+  const info = boxLabelInfo(s, cookies.map((r) => ({ recipeId: r.id, qty: 1 })));
+  const names = info.composition.split(', ');
+  // кожен інгредієнт з кожного печива є, і лише один раз
+  for (const r of cookies) for (const n of labelComposition(s, r.id).split(', ')) assert.ok(names.includes(n), n);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, names.length);
+  assert.ok(names.includes('Какао-порошок алкалізований')); // з Double Chocolate
+  assert.ok(names.includes('Вершки 33%')); // з карамелі всередині Pecan — напівфабрикат розгорнуто
+  assert.ok(!/Пакет|Коробка|Наліпка/i.test(info.composition)); // пакування не пишемо
+  assert.equal(info.pieces, cookies.length);
+  assert.equal(info.allergens, 'Глютен, яйця, молоко, горіхи (пекан)');
+  // «може містити сліди горіхів» лишається, якщо горіхів у наборі немає
+  assert.equal(mergeAllergens(['Глютен, яйця, молоко. Може містити сліди горіхів.', 'Глютен, молоко']), 'Глютен, яйця, молоко. Може містити сліди горіхів');
+  // термін — найкоротший серед печив
+  s.recipes.find((r) => r.id === cookies[1].id).shelfLifeDays = 4;
+  assert.equal(boxLabelInfo(s, cookies.map((r) => ({ recipeId: r.id, qty: 1 }))).shelfLifeDays, 4);
+  // 0 шт — печиво не входить
+  const two = boxLabelInfo(s, [{ recipeId: cookies[0].id, qty: 2 }, { recipeId: cookies[1].id, qty: 0 }]);
+  assert.ok(!/Какао/.test(two.composition));
+});
