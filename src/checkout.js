@@ -2,9 +2,10 @@
 // рахує бонуси, прив'язує до зміни/працівника.
 import { consumptionFor, customerStats, round2, saleTotals, uid } from './calc.js';
 
-/** Ціна для клієнта: оптова для оптовиків, якщо задана. */
-export function priceFor(recipe, customer) {
-  if (customer?.type === 'wholesale' && Number(recipe.wholesalePrice) > 0) return Number(recipe.wholesalePrice);
+/** Ціна для клієнта: оптова для оптовиків (або коли замовлення позначене «для кав'ярні»), якщо задана. */
+export function priceFor(recipe, customer, wholesale) {
+  const opt = wholesale ?? customer?.type === 'wholesale';
+  if (opt && Number(recipe.wholesalePrice) > 0) return Number(recipe.wholesalePrice);
   return Number(recipe.salePrice) || 0;
 }
 

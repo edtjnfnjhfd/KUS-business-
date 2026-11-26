@@ -700,3 +700,8 @@ mark.ph { white-space: nowrap; background: var(--warn-bg); color: var(--warn); b
 .box-item input { width: 100%; }
 .box-comp { background: var(--surface-2, var(--surface)); border-radius: var(--r-md); padding: var(--s2) var(--s3); margin-bottom: var(--s2); line-height: 1.45; overflow-wrap: anywhere; }
 .box-comp > div + div { margin-top: 4px; }
+
+/* Замовлення: галочка «Кав'ярням (оптові ціни)» */
+.wholesale-toggle { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3); margin: var(--s3) 0 var(--s2); border: 1px dashed var(--line); border-radius: var(--r-md); cursor: pointer; }
+.wholesale-toggle.on { border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.wholesale-toggle input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--accent); }

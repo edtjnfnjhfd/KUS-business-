@@ -159,3 +159,13 @@ test('етикетка набору (KUS Box): склад усіх печив р
   const two = boxLabelInfo(s, [{ recipeId: cookies[0].id, qty: 2 }, { recipeId: cookies[1].id, qty: 0 }]);
   assert.ok(!/Какао/.test(two.composition));
 });
+
+test('замовлення для кав\'ярні: оптові ціни', async () => {
+  const { priceFor } = await import('../src/checkout.js');
+  const r = { salePrice: 95, wholesalePrice: 45 };
+  assert.equal(priceFor(r, null), 95);
+  assert.equal(priceFor(r, null, true), 45);
+  assert.equal(priceFor(r, { type: 'wholesale' }), 45);
+  assert.equal(priceFor(r, { type: 'wholesale' }, false), 95); // галочку знято вручну
+  assert.equal(priceFor({ salePrice: 95, wholesalePrice: 0 }, null, true), 95); // оптова не задана
+});

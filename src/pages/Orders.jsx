@@ -80,6 +80,7 @@ export default function Orders({ state, update, costs, user }) {
                 <div className="oc-head">
                   <b className="oc-num">№{o.number}</b>
                   <Badge tone={st.tone}>{st.label}</Badge>
+                  {o.wholesale && <Badge tone="blue">☕ кав'ярня · опт</Badge>}
                   <span className={'oc-due' + (overdue ? ' neg' : '')}>🗓 {fmtDateTime(o.dueAt)}</span>
                 </div>
                 <div className="oc-body" onClick={() => setEditId(o.id)} role="button" tabIndex={0}>
@@ -127,13 +128,24 @@ function OrderModal({ id, state, update, onClose }) {
   const set = (fn) => update((d) => fn(d.orders.find((x) => x.id === id)));
   const total = orderTotal(o);
   const locked = o.status === 'done';
+  const wholesale = o.wholesale ?? customer?.type === 'wholesale';
+  // Ставить або знімає «для кав'ярні» і перераховує ціни всіх позицій (оптові ↔ роздрібні)
+  const applyWholesale = (x, on) => {
+    x.wholesale = on;
+    for (const it of x.items) {
+      const r = state.recipes.find((y) => y.id === it.recipeId);
+      if (r) it.price = priceFor(r, null, on);
+    }
+    if (on && state.settings.channels.includes('Опт')) x.channel = 'Опт';
+  };
+  const noWholesale = wholesale ? o.items.filter((i) => { const r = state.recipes.find((y) => y.id === i.recipeId); return r && !(Number(r.wholesalePrice) > 0); }) : [];
 
   const addItem = (rid) => {
     const r = state.recipes.find((x) => x.id === rid);
     if (!r) return;
     set((x) => {
       const ex = x.items.find((i) => i.recipeId === rid);
-      if (ex) ex.qty += 1; else x.items.push({ recipeId: r.id, name: r.name, qty: 1, price: priceFor(r, customer) });
+      if (ex) ex.qty += 1; else x.items.push({ recipeId: r.id, name: r.name, qty: 1, price: priceFor(r, customer, wholesale) });
     });
     setAddId('');
   };
@@ -149,7 +161,11 @@ function OrderModal({ id, state, update, onClose }) {
       {locked && <div className="alert info">Замовлення вже видане — зміни сюди не впливають на продаж. Редагуйте продаж у розділі «Чеки».</div>}
       <div className="grid2">
         <Field label="Клієнт">
-          <CustomerPicker customers={state.customers} value={o.customerId} onChange={(v) => set((x) => { x.customerId = v; })}
+          <CustomerPicker customers={state.customers} value={o.customerId} onChange={(v) => set((x) => {
+            x.customerId = v;
+            // обрали оптового клієнта (кав'ярню) — одразу оптові ціни
+            if (!x.wholesale && state.customers.find((c) => c.id === v)?.type === 'wholesale') applyWholesale(x, true);
+          })}
             onCreate={(name) => { const cid = uid(); update((d) => { d.customers.push({ id: cid, name, phone: '', type: 'retail', discountPct: 0 }); }); return cid; }} />
         </Field>
         <Field label="Дата й час видачі"><input type="datetime-local" value={toLocalInput(o.dueAt)} onChange={(e) => e.target.value && set((x) => { x.dueAt = new Date(e.target.value).toISOString(); })} /></Field>
@@ -174,6 +190,12 @@ function OrderModal({ id, state, update, onClose }) {
         </Field>
       </div>
 
+      <label className={'wholesale-toggle' + (wholesale ? ' on' : '')}>
+        <input type="checkbox" checked={wholesale} disabled={locked} onChange={(e) => set((x) => applyWholesale(x, e.target.checked))} />
+        <span><b>☕ Кав'ярням (оптові ціни)</b><br /><span className="muted small">{wholesale ? 'Ціни перераховано на оптові з техкарт. Зніміть галочку, щоб повернути роздрібні.' : 'Поставте галочку, і ціни всіх позицій перерахуються на оптові.'}</span></span>
+      </label>
+      {noWholesale.length > 0 && <div className="alert warn">Немає оптової ціни в техкарті: {noWholesale.map((i) => i.name).join(', ')}. Для них лишилась роздрібна. Вкажіть «Оптову ціну» в техкарті або змініть ціну тут вручну.</div>}
+
       <h4>Позиції</h4>
       <div className="line-list">
         {o.items.map((i, k) => (
@@ -189,7 +211,7 @@ function OrderModal({ id, state, update, onClose }) {
       </div>
       <select className="full" value={addId} onChange={(e) => addItem(e.target.value)} aria-label="Додати товар">
         <option value="">+ Додати товар…</option>
-        {state.recipes.map((r) => <option key={r.id} value={r.id}>{r.emoji} {r.name} — {money(priceFor(r, customer), cur)}</option>)}
+        {state.recipes.map((r) => <option key={r.id} value={r.id}>{r.emoji} {r.name} — {money(priceFor(r, customer, wholesale), cur)}</option>)}
       </select>
 
       <div className="grid3" style={{ marginTop: 12 }}>
