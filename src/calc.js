@@ -561,7 +561,15 @@ export function delta(cur, prev) {
  * Скільки замісів якої техкарти треба і чого не вистачає.
  * need: Map<recipeId, штук> (з замовлень + вручну)
  */
-export function bakePlan(state, need, stock = computeStock(state)) {
+/** Скільки розкладок (замісів) зробити: округлення вгору до кроку (½ — половина розкладки, 1 — ціла, 0 — точно). */
+export function roundBatches(n, yieldQty, step = 0.5) {
+  const y = Math.max(Number(yieldQty) || 0, 0) || 1;
+  const exact = n / y;
+  if (!(step > 0)) return Math.round(exact * 1000) / 1000;
+  return Math.round(Math.ceil(exact / step - 1e-9) * step * 1000) / 1000;
+}
+
+export function bakePlan(state, need, stock = computeStock(state), step = state?.settings?.batchStep ?? 0.5) {
   // Порядок «батьки раніше за дітей» (набір → печиво → карамель), щоб вкладені техкарти
   // рахувалися від того, скільки реально вийде з цілих замісів батьківської техкарти.
   const byId = new Map(state.recipes.map((r) => [r.id, r]));
@@ -589,8 +597,8 @@ export function bakePlan(state, need, stock = computeStock(state)) {
     const hasIng = (r.items || []).some((i) => i.type === 'ing' && !i.perPiece);
     const produced = hasIng || !(r.items || []).some((i) => i.type === 'rec');
     if (produced) pieces.set(rid, n);
-    // скільки реально вийде: цілі заміси для техкарт із замісом, інакше рівно стільки, скільки треба
-    const made = hasIng ? Math.ceil(n / y - 1e-9) * y : n;
+    // скільки реально вийде: розкладки з округленням до кроку (½ за замовчуванням), інакше рівно стільки, скільки треба
+    const made = hasIng ? roundBatches(n, y, step) * y : n;
     for (const it of r.items || []) {
       if (it.type !== 'rec') continue;
       const q = made * (Number(it.qty) || 0) * (it.perPiece ? 1 : 1 / y);
@@ -604,10 +612,10 @@ export function bakePlan(state, need, stock = computeStock(state)) {
     const r = state.recipes.find((x) => x.id === rid);
     const y = Math.max(Number(r.yieldQty) || 0, 0) || 1;
     const hasDough = (r.items || []).some((i) => i.type === 'ing' && !i.perPiece);
-    const batches = hasDough ? Math.ceil(n / y - 1e-9) : 0;
+    const batches = hasDough ? roundBatches(n, y, step) : 0;
     const make = hasDough ? batches * y : n;
     rows.push({ recipe: r, pieces: n, batches, make, spare: make - n });
-    // інгредієнти: заміс — на цілі заміси, пакування — на фактичні штуки
+    // інгредієнти: заміс — на розкладки, пакування — на фактичні штуки
     const waste = 1 + Math.max(Number(r.wastePct) || 0, 0) / 100;
     for (const it of r.items || []) {
       if (it.type !== 'ing' || !it.refId) continue;

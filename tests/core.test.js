@@ -49,7 +49,7 @@ test('склад: постачання − продажі + коригуванн
 test('план випічки: цілі заміси і нестача', () => {
   const s = base();
   s.supplies = [{ id: 'sp', date: '2026-01-01', items: [{ ingredientId: 'flour', qty: 600 }, { ingredientId: 'bag', qty: 100 }, { ingredientId: 'egg', qty: 30 }, { ingredientId: 'box', qty: 10 }] }];
-  const plan = bakePlan(s, new Map([['c', 5], ['set', 2]])); // 5 + 8 = 13 печива → 2 заміси
+  const plan = bakePlan(s, new Map([['c', 5], ['set', 2]]), undefined, 1); // 5 + 8 = 13 печива → 2 заміси
   const row = plan.rows.find((r) => r.recipe.id === 'c');
   assert.equal(row.pieces, 13);
   assert.equal(row.batches, 2);
@@ -192,11 +192,11 @@ test('напівфабрикат у грамах (солона карамель)
   assert.equal(Math.round(m.get('sugar')), 50);
   assert.equal(Math.round(m.get('cream')), 40);
   // план: 25 печив → 3 цілі заміси (30 шт) → карамелі треба 300 г → 1 заміс (400 г)
-  const plan = bakePlan(s, new Map([['ck', 25]]));
+  const plan = bakePlan(s, new Map([['ck', 25]]), undefined, 1);
   const car = plan.rows.find((r) => r.recipe.id === 'car');
   assert.equal(Math.round(car.pieces), 300);
   assert.equal(car.batches, 1);
-  const plan2 = bakePlan(s, new Map([['ck', 45]])); // 5 замісів → 500 г карамелі → 2 заміси
+  const plan2 = bakePlan(s, new Map([['ck', 45]]), undefined, 1); // 5 замісів → 500 г карамелі → 2 заміси
   assert.equal(plan2.rows.find((r) => r.recipe.id === 'car').batches, 2);
   // зміна ціни цукру → перераховується і карамель, і печиво
   s.ingredients[0].packPrice = 80;
@@ -233,4 +233,27 @@ test('скрипти: невідредагований старий текст �
   assert.match(s1.scripts.find((x) => x.id === 'ss-client-9').text, /у холодильнику, до 7 днів/);
   const s2 = normalize({ scripts: [{ id: 'ss-client-9', folderId: 'sf-clients', title: '6', text: oldText + ' (моє)' }] });
   assert.match(s2.scripts.find((x) => x.id === 'ss-client-9').text, /\(моє\)$/);
+});
+
+test('план випічки: половина розкладки замість подвійного запасу', () => {
+  const s = base();
+  s.recipes = [
+    { id: 'dc', name: 'Double Chocolate', yieldQty: 49, wastePct: 0, items: [{ id: 'a', type: 'ing', refId: 'flour', qty: 1000 }], extras: [] },
+    { id: 'car', name: 'Карамель', yieldQty: 1000, yieldUnit: 'g', wastePct: 0, items: [{ id: 'b', type: 'ing', refId: 'flour', qty: 1000 }], extras: [] },
+  ];
+  // 24 печива з розкладки на 49 → ½ розкладки (24,5 шт), а не 49
+  const row = bakePlan(s, new Map([['dc', 24]])).rows.find((r) => r.recipe.id === 'dc');
+  assert.equal(row.batches, 0.5);
+  assert.equal(row.make, 24.5);
+  // 400 г з техкарти на 1 кг → 0,5 розкладки = 500 г
+  const car = bakePlan(s, new Map([['car', 400]])).rows.find((r) => r.recipe.id === 'car');
+  assert.equal(car.batches, 0.5);
+  assert.equal(car.make, 500);
+  const flour = bakePlan(s, new Map([['car', 400]])).ingredients.find((x) => x.ing.id === 'flour');
+  assert.equal(Math.round(flour.qty), 500);
+  // 30 печив → 1 розкладка; ціла / точно — на вибір
+  assert.equal(bakePlan(s, new Map([['dc', 30]])).rows[0].batches, 1);
+  assert.equal(bakePlan(s, new Map([['dc', 24]]), undefined, 1).rows[0].batches, 1);
+  assert.equal(bakePlan(s, new Map([['dc', 24]]), undefined, 0.25).rows[0].batches, 0.5);
+  assert.equal(bakePlan(s, new Map([['car', 400]]), undefined, 0).rows[0].make, 400);
 });

@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { bakePlan, computeStock, dayKey, fmtDate, fmtQty, money, num, yieldUnitLabel } from '../calc.js';
-import { Empty, Num, PageHead, Toast, useToast } from '../components/ui.jsx';
+import { Empty, Field, Num, PageHead, Seg, Toast, useToast } from '../components/ui.jsx';
+
+const STEPS = [
+  { id: 0.5, label: '½ розкладки' },
+  { id: 0.25, label: '¼' },
+  { id: 1, label: 'Ціла' },
+  { id: 0, label: 'Точно' },
+];
 import { printDoc } from '../components/Print.jsx';
 
 const EXTRA_KEY = 'kus-plan-extra';
@@ -27,7 +34,10 @@ export default function Plan({ state, update, can }) {
     return m;
   }, [orders, extra]); // eslint-disable-line react-hooks/exhaustive-deps
   const stock = useMemo(() => computeStock(state), [state]);
-  const plan = useMemo(() => bakePlan(state, need, stock), [state, need, stock]);
+  const step = state.settings.batchStep ?? 0.5;
+  const plan = useMemo(() => bakePlan(state, need, stock, step), [state, need, stock, step]);
+  const fmtB = (b) => (b ? num(b) : '—');
+  const fmtMake = (r) => num(Math.round(r.make * 10) / 10);
   const shortage = plan.ingredients.filter((x) => x.short > 0);
   const buyCost = shortage.reduce((s, x) => s + x.cost, 0);
 
@@ -42,8 +52,8 @@ export default function Plan({ state, update, can }) {
   const printPlan = () => printDoc(
     <div className="doc-invoice">
       <h2>План випічки на {fmtDate(date + 'T12:00')}</h2>
-      <table className="doc-table"><thead><tr><th>Техкарта</th><th>Потрібно</th><th>Замісів</th><th>Вийде, шт</th></tr></thead>
-        <tbody>{plan.rows.map((r) => <tr key={r.recipe.id}><td>{r.recipe.name}</td><td className="r">{num(Math.round(r.pieces))} {yieldUnitLabel(r.recipe)}</td><td className="r">{r.batches || '—'}</td><td className="r">{num(r.make)} {yieldUnitLabel(r.recipe)}</td></tr>)}</tbody></table>
+      <table className="doc-table"><thead><tr><th>Техкарта</th><th>Потрібно</th><th>Розкладок</th><th>Вийде, шт</th></tr></thead>
+        <tbody>{plan.rows.map((r) => <tr key={r.recipe.id}><td>{r.recipe.name}</td><td className="r">{num(Math.round(r.pieces))} {yieldUnitLabel(r.recipe)}</td><td className="r">{fmtB(r.batches)}</td><td className="r">{fmtMake(r)} {yieldUnitLabel(r.recipe)}</td></tr>)}</tbody></table>
       <h3>Інгредієнти</h3>
       <table className="doc-table"><thead><tr><th>Інгредієнт</th><th>Потрібно</th><th>На складі</th><th>Докупити</th></tr></thead>
         <tbody>{plan.ingredients.map((x) => <tr key={x.ing.id}><td>{x.ing.name}</td><td className="r">{fmtQty(x.qty, x.ing.baseUnit)}</td><td className="r">{fmtQty(Math.max(0, x.have), x.ing.baseUnit)}</td><td className="r">{x.short > 0 ? fmtQty(x.short, x.ing.baseUnit) : '—'}</td></tr>)}</tbody></table>
@@ -54,7 +64,7 @@ export default function Plan({ state, update, can }) {
 
   return (
     <section>
-      <PageHead title="План випічки" sub="Скільки замісів зробити під замовлення і вітрину, і чого не вистачає на складі.">
+      <PageHead title="План випічки" sub="Скільки розкладок зробити під замовлення і вітрину, і чого не вистачає на складі.">
         <button className="btn ghost" onClick={printPlan} disabled={!plan.rows.length}>🖨 Друк плану</button>
       </PageHead>
 
@@ -79,16 +89,19 @@ export default function Plan({ state, update, can }) {
         <div className="grid2 top">
           <div className="card pad">
             <h3>Що пекти</h3>
+            <Field label="Округлення розкладки" hint={step === 0 ? 'Рівно стільки, скільки треба, без запасу' : `Кількість розкладок округлюється вгору до ${step === 1 ? 'цілої' : step === 0.5 ? 'половини' : 'чверті'}. Розкладка — вихід техкарти (наприклад, 1 кг тіста = 1 розкладка).`}>
+              <Seg value={step} onChange={(v) => update((d) => { d.settings.batchStep = v; })} options={STEPS} />
+            </Field>
             <div className="table-wrap">
               <table className="table compact">
-                <thead><tr><th>Техкарта</th><th className="r">Треба</th><th className="r">Замісів</th><th className="r">Вийде</th></tr></thead>
+                <thead><tr><th>Техкарта</th><th className="r">Треба</th><th className="r">Розкладок</th><th className="r">Вийде</th></tr></thead>
                 <tbody>
                   {plan.rows.map((r) => (
                     <tr key={r.recipe.id}>
                       <td>{r.recipe.emoji} {r.recipe.name}</td>
                       <td className="r nowrap">{num(Math.round(r.pieces * 100) / 100)} {yieldUnitLabel(r.recipe)}</td>
-                      <td className="r strong">{r.batches || '—'}</td>
-                      <td className="r nowrap">{num(r.make)} {yieldUnitLabel(r.recipe)}{r.spare > 0.01 && <div className="muted small">+{num(Math.round(r.spare))} про запас</div>}</td>
+                      <td className="r strong">{fmtB(r.batches)}</td>
+                      <td className="r nowrap">{fmtMake(r)} {yieldUnitLabel(r.recipe)}{r.spare > 0.05 && <div className="muted small">+{num(Math.round(r.spare * 10) / 10)} про запас</div>}</td>
                     </tr>
                   ))}
                 </tbody>
