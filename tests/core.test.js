@@ -257,3 +257,20 @@ test('план випічки: половина розкладки заміст�
   assert.equal(bakePlan(s, new Map([['dc', 24]]), undefined, 0.25).rows[0].batches, 0.5);
   assert.equal(bakePlan(s, new Map([['car', 400]]), undefined, 0).rows[0].make, 400);
 });
+
+test('скрипти: платна пробна партія для кав\'ярні + без «начинок»', async () => {
+  const { CAFE_SCRIPTS } = await import('../src/scriptSeeds.js');
+  const s = normalize({});
+  const paid = s.scripts.find((x) => x.id === 'ss-cafe-12');
+  assert.ok(paid && paid.folderId === 'sf-cafes' && paid.order > 1 && paid.order < 2);
+  assert.ok(!/безкоштовн/i.test(paid.text));
+  // старий (нередагований) текст першого повідомлення оновлюється
+  const oldText = `Вітаю! 🙂 Мене звати <ім'я>, я з KUS — ми печемо американське печиво з начинками тут, у Вінниці.
+<Персональний комплімент: атмосфера / кава / подача — що реально сподобалось у вашому закладі>. Думаю, наше печиво гарно доповнить вашу каву.
+Хочемо безкоштовно передати вам на дегустацію KUS Box — усі 6 смаків. Підкажіть, будь ласка, з ким можна про це поговорити і коли зручно завезти?`;
+  const s2 = normalize({ scripts: [{ ...CAFE_SCRIPTS.find((x) => x.id === 'ss-cafe-1'), text: oldText }] });
+  assert.ok(!/начинк/.test(s2.scripts.find((x) => x.id === 'ss-cafe-1').text));
+  // відредагований користувачем — не чіпаємо
+  const s3 = normalize({ scripts: [{ ...CAFE_SCRIPTS.find((x) => x.id === 'ss-cafe-1'), text: 'мій текст' }] });
+  assert.equal(s3.scripts.find((x) => x.id === 'ss-cafe-1').text, 'мій текст');
+});
