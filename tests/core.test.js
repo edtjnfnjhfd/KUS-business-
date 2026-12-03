@@ -263,6 +263,7 @@ test('скрипти: платна пробна партія для кав\'яр
   const s = normalize({});
   const paid = s.scripts.find((x) => x.id === 'ss-cafe-12');
   assert.ok(paid && paid.folderId === 'sf-cafes' && paid.order > 1 && paid.order < 2);
+  assert.match(paid.text, /KUS Box/);
   assert.ok(!/безкоштовн/i.test(paid.text));
   // старий (нередагований) текст першого повідомлення оновлюється
   const oldText = `Вітаю! 🙂 Мене звати <ім'я>, я з KUS — ми печемо американське печиво з начинками тут, у Вінниці.
